@@ -51,7 +51,7 @@ jobs:
       - name: Verificar a sintaxe do código
         run: |
           set -euo pipefail
-          for f in server.js mcp.js rdr.js lib/*.js public/app.js; do node --check "$f"; done
+          for f in server.js mcp.js rdr.js lib/*.js public/app.js public/jobview.js; do node --check "$f"; done
 
       - name: Instalar NSIS e Pillow
         run: |

@@ -137,6 +137,14 @@ const routes = {
     const t = String(b.id || '');
     startJob(`Atualizar ${t}`, async (jl) => { await updates.apply(t, jl); updates.invalidate(); }, 'update'); return ok();
   },
+  // Atualizar todos: aplica, um de cada vez, os componentes com versão nova (o próprio RDR Local fica de fora). `ids` = o que a tela mostrou na confirmação.
+  'POST /api/updates/apply-all': async (b) => {
+    if (b.ids !== undefined && !Array.isArray(b.ids)) throw new Error('ids deve ser uma lista');
+    const todo = updates.pickToApply((await updates.cached(false)).items, b.ids);
+    if (!todo.length) return { ok: true, nothingToDo: true, items: [] };
+    const job = startJob(`Atualizar tudo (${todo.length})`, (jl) => updates.applyAll(todo, jl), 'update');
+    return { ok: true, items: todo, jobId: job.id };
+  },
   // Atualiza o próprio RDR Local: baixa o instalador da última release, confere o SHA-256 e abre o assistente.
   'POST /api/updates/app': async () => { startJob('Atualizar o RDR Local', async (jl) => { await appupdate.install(jl); updates.invalidate(); }, 'appupdate'); return ok(); },
   'GET /api/autostart': async () => autostart.status(),
@@ -148,19 +156,26 @@ const routes = {
     startJob(`Instalar ${b.id}${b.version ? ' ' + b.version : ''}`, (jl) => comps.install(b.id, jl, b.version), 'install');
     return ok();
   },
+  // O que a instalação inicial vai fazer, sem abrir tarefa: a tela usa para avisar antes de clicar.
+  'GET /api/install-all/plan': async (_, q) => comps.installAllPlan({ postgres: q.get('postgres') === '1' }),
+  // Responde na hora com o que vai instalar. Com tudo pronto não abre tarefa: a tela mostra "Tudo já está instalado".
   'POST /api/install-all': async (b) => {
-    startJob('Instalação inicial', async (jl) => {
-      const av = await comps.phpAvailable();
-      const branch = (av.find((x) => x.branch === '8.4') || av[0] || {}).branch;
-      const steps = [['caddy'], ['php', branch], ['composer'], ['mariadb'], ['redis'], ['mailpit'], ['adminer'], ['phpmyadmin']];
-      if (b.postgres) steps.push(['postgres']);
-      for (const [id, arg] of steps) {
-        if (id === 'php' ? comps.phpInstalled().includes(arg) : comps.isInstalled[id]()) { jl(`${id} já instalado.`); continue; }
+    const plan = comps.installAllPlan({ postgres: !!b.postgres });
+    if (plan.nothingToDo) return { ok: true, ...plan };
+    const job = startJob('Instalação inicial', async (jl) => {
+      for (const id of comps.installAllSteps(!!b.postgres)) {
+        let arg;
+        if (id === 'php') {
+          if (comps.phpInstalled().includes(comps.PHP_RECOMMENDED)) { jl('php já instalado.'); continue; } // sem consultar a internet à toa
+          const av = await comps.phpAvailable();
+          arg = (av.find((x) => x.branch === comps.PHP_RECOMMENDED) || av[0] || {}).branch;
+          if (comps.phpInstalled().includes(arg)) { jl(`php ${arg} já instalado.`); continue; }
+        } else if (comps.isInstalled[id]()) { jl(`${id} já instalado.`); continue; }
         jl(`=== ${id}${arg ? ' ' + arg : ''} ===`);
         await comps.install(id, jl, arg);
       }
     }, 'install');
-    return ok();
+    return { ok: true, ...plan, jobId: job.id };
   },
   'POST /api/svc': async (b) => {
     if (b.id === 'all') await services.all(b.action);

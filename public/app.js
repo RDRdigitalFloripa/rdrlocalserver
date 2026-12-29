@@ -54,7 +54,7 @@ const ui = (() => {
   };
 })();
 
-let S = null; let M = null; let page = 'painel'; let editing = null; let jobShown = null; let jobDismissed = new Set();
+let S = null; let M = null; let page = 'painel'; let editing = null; let jobShown = null; let jobNewest = null; let jobDismissed = new Set();
 
 async function api(method, url, body, quiet) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-RDR': '1' }, body: body ? JSON.stringify(body) : undefined });
@@ -210,11 +210,14 @@ function renderMetrics() {
 }
 
 function renderJobs() {
-  const running = S.jobs.find((j) => j.status === 'running');
-  const j = running || (jobShown && S.jobs.find((x) => x.id === jobShown)) || [...S.jobs].reverse().find((x) => !jobDismissed.has(x.id));
-  const el = $('#jobs');
-  if (!j || jobDismissed.has(j.id) && !running) { el.hidden = true; return; }
-  jobShown = j.id; el.hidden = false;
+  // "Instalar tudo" fica desabilitado enquanto a instalação inicial roda (o servidor também recusa duas ao mesmo tempo)
+  const ia = $('#btnInstallAll'); if (ia) ia.disabled = S.jobs.some((x) => x.status === 'running' && x.title === 'Instalação inicial');
+  // a regra de qual tarefa mostrar fica em jobview.js: tarefa nova sempre aparece, mesmo que tenha terminado entre duas consultas
+  const v = rdrJobView.pickJob(S.jobs, { shown: jobShown, newest: jobNewest, dismissed: jobDismissed });
+  jobShown = v.shown; jobNewest = v.newest; jobDismissed = v.dismissed;
+  const el = $('#jobs'); const j = v.job;
+  if (v.hidden) { el.hidden = true; return; }
+  el.hidden = false;
   $('#jobTitle').textContent = j.title;
   const st = $('#jobStatus'); st.textContent = j.status === 'running' ? 'em andamento' : j.status === 'done' ? 'concluído' : 'erro';
   st.className = 'chip ' + (j.status === 'running' ? 'warn' : j.status === 'done' ? 'on' : 'off');
@@ -593,7 +596,7 @@ document.addEventListener('click', async (e) => {
   switch (a) {
     case 'svc': await api('POST', '/api/svc', { id, action: t.dataset.run === '1' ? 'stop' : 'start' }); break;
     case 'install': await api('POST', '/api/install', { id }); break;
-    case 'installAll': await api('POST', '/api/install-all', { postgres: false }); break;
+    case 'installAll': await installAll(false); break;
     case 'copyHosts': {
       const { text } = await api('GET', '/api/hosts-text');
       let copied = false; try { await navigator.clipboard.writeText(text); copied = true; } catch (_) { /* mostra para copiar à mão */ }
@@ -610,6 +613,14 @@ document.addEventListener('click', async (e) => {
     case 'updApply': {
       if (!(await ui.confirm({ title: `Atualizar ${t.dataset.name}`, okText: 'Atualizar', html: `Vai trocar <b>${esc(t.dataset.name)}</b> de ${esc(t.dataset.cur)} para <b>${esc(t.dataset.new)}</b>. O que usa esse componente é parado e religado automaticamente.${t.dataset.id.startsWith('php-') ? ' Seus ajustes do php.ini são mantidos.' : ''} Continuar?` }))) break;
       await api('POST', '/api/updates/apply', { id: t.dataset.id }); jobDismissed.clear(); setTimeout(() => { UPD.done = true; checkUpdates(true); }, 15000); break;
+    }
+    case 'updApplyAll': {
+      const list = UPD.items || []; if (!list.length) break;
+      const linhas = list.map((i) => `<li><b>${esc(i.name)}</b>: ${esc(i.current || '?')} → <b>${esc(i.latest)}</b></li>`).join('');
+      if (!(await ui.confirm({ title: `Atualizar ${list.length} componentes`, okText: 'Atualizar todos', html: `Vai atualizar, <b>um de cada vez</b>:<ul>${linhas}</ul>O que usa cada componente é parado e religado automaticamente (sites e serviços podem ficar alguns instantes fora do ar). Os ajustes do php.ini são mantidos. Se um falhar, os outros continuam e o log mostra quais não atualizaram. O próprio RDR Local não entra aqui. Continuar?` }))) break;
+      const r = await api('POST', '/api/updates/apply-all', { ids: list.map((i) => i.id) });
+      if (r.nothingToDo) { ui.toast('Nada para atualizar: já está tudo em dia.'); checkUpdates(true); break; }
+      jobDismissed.clear(); ui.toast(`Atualizando ${r.items.length} componentes… acompanhe no log da tarefa.`); recheckWhenUpdateEnds(); break;
     }
     case 'appUpdate': {
       if (!(await ui.confirm({ title: 'Atualizar o RDR Local', okText: 'Baixar e abrir o instalador', html: `Vai baixar a versão <b>${esc(t.dataset.new)}</b>, conferir o SHA-256 e abrir o instalador. Ele <b>encerra o RDR Local</b> (sites e serviços ficam fora do ar até você abrir de novo) e mantém seus dados. Continuar?` }))) break;
@@ -752,7 +763,15 @@ $('#tmClear').onclick = () => { if (T.site) { T.text[T.site] = ''; tmRender(); }
 $('#tmSite').onchange = (e) => tmPick(e.target.value);
 $('#tmExternal').onclick = async () => { const id = $('#tmSite').value; if (!id) return; try { await api('POST', '/api/sites/terminal', { id }); } catch (_) { /* aviso exibido */ } };
 $('#jobClose').onclick = () => { if (jobShown) jobDismissed.add(jobShown); $('#jobs').hidden = true; };
-$('#btnInstallAll').onclick = act(() => api('POST', '/api/install-all', { postgres: $('#chkPg').checked }));
+// Sempre dá retorno: abre a tarefa e diz o que vai instalar, ou avisa que já está tudo pronto.
+async function installAll(postgres) {
+  const r = await api('POST', '/api/install-all', { postgres });
+  if (r.nothingToDo) { ui.toast(postgres ? 'Tudo já está instalado, inclusive o PostgreSQL.' : 'Tudo já está instalado.'); return; }
+  jobDismissed.clear();
+  const nomes = (r.steps || []).filter((s) => !s.installed).map((s) => String(s.label).split(' — ')[0]);
+  ui.toast(`Instalando ${nomes.length} item(ns): ${nomes.join(', ')}. Acompanhe no log da tarefa.`);
+}
+$('#btnInstallAll').onclick = act(() => installAll($('#chkPg').checked));
 $('#btnTrust').onclick = act(() => api('POST', '/api/trust'));
 $('#btnPhpLoad').onclick = act(async () => {
   const list = await api('GET', '/api/php/available');
@@ -797,7 +816,16 @@ $('#cfgFile').onchange = async (e) => {
   } catch (_) { /* alert já exibido */ }
 };
 // ---------- atualizações ----------
-const UPD = { done: false };
+const UPD = { done: false, items: [] };
+/** Depois de "Atualizar todos": confere de novo quando a tarefa terminar (até 30 min), em vez de adivinhar um prazo fixo. */
+function recheckWhenUpdateEnds() {
+  let n = 0;
+  const t = setInterval(() => {
+    if (++n > 360) { clearInterval(t); return; }
+    if (S && S.jobs.some((j) => j.status === 'running' && /^Atualizar/.test(j.title))) return;
+    clearInterval(t); UPD.done = true; checkUpdates(true);
+  }, 5000);
+}
 async function checkUpdates(fresh) {
   const box = $('#updList'); box.innerHTML = 'Verificando…';
   try {
@@ -805,9 +833,12 @@ async function checkUpdates(fresh) {
     const a = r.app;
     const appRow = a ? `<tr><td><b>RDR Local Server</b></td><td>${esc(a.current)}</td><td>${a.updatable ? `<span class="chip warn">${esc(a.latest)} disponível</span>` : '<span class="chip on">em dia</span>'}</td>
       <td style="text-align:right">${a.updatable ? (a.ready ? `<button class="sm" data-a="appUpdate" data-new="${esc(a.latest)}">Baixar e instalar</button>` : `<a href="${esc(a.url)}" target="_blank" rel="noopener">Ver release</a>`) : ''}</td></tr>` : '';
+    UPD.items = r.items.filter((i) => i.updatable);
+    // com 2 ou mais componentes para atualizar, um botão aplica todos em sequência (o RDR Local em si fica de fora)
+    const all = UPD.items.length >= 2 ? `<div class="row end" style="margin-bottom:8px"><button class="sm" data-a="updApplyAll">Atualizar todos os componentes (${UPD.items.length})</button></div>` : '';
     const rows = appRow + r.items.map((i) => `<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.current || '—')}</td><td>${i.updatable ? `<span class="chip warn">${esc(i.latest)} disponível</span>` : '<span class="chip on">em dia</span>'}</td>
       <td style="text-align:right">${i.updatable ? `<button class="sm" data-a="updApply" data-id="${esc(i.id)}" data-name="${esc(i.name)}" data-cur="${esc(i.current)}" data-new="${esc(i.latest)}">Atualizar</button>` : ''}</td></tr>`).join('');
-    box.innerHTML = (rows ? `<table><tbody>${rows}</tbody></table>` : '<div class="muted">Nada para verificar.</div>') + (r.errors.length ? `<p class="muted small">Não consegui consultar: ${esc(r.errors.join('; '))}</p>` : '')
+    box.innerHTML = all + (rows ? `<table><tbody>${rows}</tbody></table>` : '<div class="muted">Nada para verificar.</div>') + (r.errors.length ? `<p class="muted small">Não consegui consultar: ${esc(r.errors.join('; '))}</p>` : '')
       + (a && !a.latest ? '<p class="muted small">RDR Local: nenhuma versão publicada no GitHub (Releases), ou o repositório é privado.</p>' : '')
       + `<p class="muted small">Verificado às ${new Date(r.checkedAt).toLocaleTimeString('pt-BR')}.</p>`;
   } catch (e) { box.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }

@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for f in server.js mcp.js rdr.js lib/*.js public/app.js tests/*.js tests/lib/*.js; do node --check "$f"; done
+          for f in server.js mcp.js rdr.js lib/*.js public/app.js public/jobview.js tests/*.js tests/lib/*.js; do node --check "$f"; done
 
       - name: Suíte de testes
         shell: bash
