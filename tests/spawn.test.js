@@ -34,6 +34,8 @@ cp.spawn = (cmd, args, opts) => {
 h.run(async () => {
   const home = h.isolateHome();
   const core = require('../lib/core');
+  const netCalls = [];
+  core.getJson = async (u) => { netCalls.push(u); throw new Error('sem rede (simulado)'); }; // antes de carregar components: nada baixa de verdade
   const comps = require('../lib/components');
   const reset = (mode = 'ok') => { state.mode = mode; state.calls = []; state.spawnCalls = []; };
   const thr = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
@@ -122,4 +124,17 @@ h.run(async () => {
   const ef = await thr(() => comps.tailwindVerify(jl, { tag: 'v4.1.4', sha256: sha }));
   h.ok(ef && !ef.blocked && /não executa/.test(ef.message) && !fs.existsSync(exe) && !fs.existsSync(marker), 'programa que roda e falha: apaga o arquivo, sem marcador e sem repetir', ef && ef.message);
   h.ok(state.calls.length === 1, 'não repete a tentativa quando o erro não é de permissão', String(state.calls.length));
+
+  h.title('9) Tailwind: o antivírus apagou o .exe bloqueado (quarentena)');
+  reset('ok'); fs.rmSync(exe, { force: true });
+  fs.writeFileSync(marker, JSON.stringify({ tag: 'v4.1.4', sha256: sha, at: new Date().toISOString() }));
+  const m9 = []; netCalls.length = 0;
+  const e9 = await thr(() => comps.installTailwind((x) => m9.push(x)));
+  h.ok(m9.some((x) => /sumiu da pasta/.test(x) && /exclusões/.test(x) && x.includes(path.dirname(exe))), 'avisa que o arquivo sumiu e manda pôr a pasta nas exclusões antes de baixar de novo', m9.join(' | '));
+  h.ok(netCalls.length === 1 && /tailwindlabs\/tailwindcss\/releases/.test(netCalls[0]) && e9 && /sem rede/.test(e9.message), 'sem o arquivo, baixa de novo (consulta a release) em vez de testar um .exe que não existe', JSON.stringify({ netCalls, err: e9 && e9.message }));
+  fs.writeFileSync(exe, 'conteudo-do-compilador'); reset('blocked'); netCalls.length = 0;
+  const m9b = [];
+  const e9b = await thr(() => comps.installTailwind((x) => m9b.push(x)));
+  h.ok(e9b && e9b.blocked === true && netCalls.length === 0 && !m9b.some((x) => /sumiu/.test(x)), 'com o arquivo ainda lá: reaproveita (não consulta a rede nem diz que sumiu)', JSON.stringify({ netCalls, msgs: m9b }));
+  h.ok(e9b && /Kaspersky/.test(e9b.message) && /antivírus/.test(e9b.message) && /quarentena/.test(e9b.message) && /sem novo download/.test(e9b.message), 'a mensagem cita antivírus de terceiros e a quarentena, não só o Defender', e9b && e9b.message);
 });
