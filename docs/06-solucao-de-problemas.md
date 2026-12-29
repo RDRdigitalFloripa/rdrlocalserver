@@ -101,7 +101,7 @@ Veja a tabela de problemas comuns no guia *Backup na nuvem*. Para ver o que acon
 
 ## Meilisearch não inicia: "database version is incompatible with your current engine version"
 
-O banco do Meilisearch só abre na versão em que foi criado (a cada versão menor, ex.: 1.55 → 1.56, ele precisa migrar). Isso acontecia depois de atualizar o Meilisearch em **Componentes e PHP**. A partir da 1.12 o RDR Local resolve sozinho ao iniciar: guarda uma cópia em `datameilisearchackup-<versão>-<data>` e migra com `--upgrade-db`. Se você ainda está numa versão anterior, atualize o RDR Local e inicie o Meilisearch de novo. Se o banco for **mais novo** que o programa instalado, atualize o Meilisearch (não existe volta de versão). Para voltar à cópia: pare o serviço, renomeie `data.ms` e coloque a pasta `data.ms` de dentro do `backup-…` no lugar.
+O banco do Meilisearch só abre na versão em que foi criado, e isso vale até para o patch (ex.: banco 1.55 → programa 1.56, ou banco 1.60.0 → programa 1.60.2: ele precisa migrar). Isso acontecia depois de atualizar o Meilisearch em **Componentes e PHP**. A partir da 1.12 o RDR Local resolve sozinho ao iniciar: guarda uma cópia em `data\meilisearch\backup-<versão>-<data>` e migra com `--upgrade-db`; a diferença só no patch passou a ser tratada na 1.14.2. Se você ainda está numa versão anterior, atualize o RDR Local e inicie o Meilisearch de novo. Se o banco for **mais novo** que o programa instalado, atualize o Meilisearch (não existe volta de versão). Para voltar à cópia: pare o serviço, renomeie `data.ms` e coloque a pasta `data.ms` de dentro do `backup-…` no lugar.
 
 ## O botão Pasta não abre a pasta do site
 

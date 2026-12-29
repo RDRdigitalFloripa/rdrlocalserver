@@ -13,10 +13,13 @@ h.run(async () => {
   const { P } = require('../lib/core');
   const SV = services.SV.meilisearch;
 
-  h.title('quando migrar (compara versão menor, e como número)');
+  h.title('quando migrar (compara a versão inteira, e como número)');
   const m = services.meiliMigration;
-  h.ok(m('1.55.0', '1.56.2') === 'upgrade', '1.55.0 -> 1.56.2: migrar (o caso real)');
-  h.ok(m('1.56.0', '1.56.9') === 'none', 'só o patch mudou (1.56.0 -> 1.56.9): nada a fazer');
+  h.ok(m('1.55.0', '1.56.2') === 'upgrade', '1.55.0 -> 1.56.2: migrar (o caso real da 1.12.0)');
+  h.ok(m('1.60.0', '1.60.2') === 'upgrade', 'só o patch mudou (1.60.0 -> 1.60.2): migrar também (o Meilisearch 1.60.2 recusa o banco 1.60.0)');
+  h.ok(m('1.60.2', '1.60.0') === 'downgrade' && m('1.60.9', '1.60.2') === 'downgrade', 'banco mais novo só no patch: não migra (o Meilisearch não volta de versão)');
+  h.ok(m('1.60.2', '1.60.2') === 'none' && m('v1.60.2', '1.60.2') === 'none' && m('1.60', '1.60.0') === 'none', 'mesma versão (com "v" ou sem o patch): nada a fazer');
+  h.ok(m('1.9.9', '1.10.0') === 'upgrade' && m('1.60.10', '1.60.9') === 'downgrade', 'compara número, não texto, também no patch (1.60.10 > 1.60.9)');
   h.ok(m('1.56.2', '1.55.0') === 'downgrade', 'banco mais novo que o programa: não migra');
   h.ok(m('1.9.0', '1.10.0') === 'upgrade' && m('1.10.0', '1.9.0') === 'downgrade', 'compara número, não texto (1.9 < 1.10)');
   h.ok(m('2.0.0', '1.99.0') === 'downgrade' && m('1.99.0', '2.0.0') === 'upgrade', 'versão maior muda a decisão');
@@ -38,6 +41,14 @@ h.run(async () => {
   await h.sleep(1100); SV.prepare(); await h.sleep(1100); SV.prepare(); // partidas que falham e repetem não enchem o disco
   h.ok(backups().length === 2, 'guarda só as 2 cópias mais novas', backups().join(','));
 
+  h.title('banco antigo só no patch (o erro real: banco 1.60.0, programa 1.60.2)');
+  for (const n of backups()) fs.rmSync(path.join(root, n), { recursive: true, force: true });
+  setBin('1.60.2'); setDb('1.60.0'); SV.prepare();
+  h.ok(SV.args().includes('--upgrade-db'), 'a partida leva --upgrade-db', SV.args().join(' '));
+  const bp = backups(); h.ok(bp.length === 1 && /^backup-1\.60\.0-\d{8}-\d{6}$/.test(bp[0]), 'cópia criada antes de migrar: backup-1.60.0-<data>', bp.join(','));
+  h.ok(fs.readFileSync(path.join(root, bp[0] || 'x', 'data.ms', 'VERSION'), 'utf8') === '1.60.0', 'a cópia guarda o banco na versão antiga');
+  setBin('1.56.2');
+
   h.title('banco já na versão do programa');
   setDb('1.56.2'); const before = backups().join(',');
   SV.prepare(); h.ok(!SV.args().includes('--upgrade-db'), 'sem --upgrade-db quando a versão bate');
@@ -48,6 +59,9 @@ h.run(async () => {
   try { SV.prepare(); } catch (e) { msg = e.message; }
   h.ok(/mais nova que a instalada/.test(msg) && /Nada foi alterado/.test(msg), 'recusa com explicação (o Meilisearch não volta de versão)', msg);
   h.ok(!SV.args().includes('--upgrade-db') && backups().join(',') === before, 'sem flag e sem cópia');
+  setDb('1.56.9'); msg = '';
+  try { SV.prepare(); } catch (e) { msg = e.message; }
+  h.ok(/mais nova que a instalada/.test(msg) && backups().join(',') === before, 'mais novo só no patch (1.56.9 > 1.56.2): também recusa com a explicação, sem cópia');
 
   h.title('sem banco ainda (primeira vez)');
   fs.rmSync(db, { recursive: true, force: true }); SV.prepare();

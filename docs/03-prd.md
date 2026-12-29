@@ -1,6 +1,6 @@
 # PRD — Product Requirements Document
 
-**Produto:** RDR Local Server · **Versão:** 1.14.1 · **Responsável:** RDR Digital
+**Produto:** RDR Local Server · **Versão:** 1.14.2 · **Responsável:** RDR Digital
 
 ## 1. Contexto e problema
 

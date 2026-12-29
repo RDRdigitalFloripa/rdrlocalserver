@@ -1,6 +1,6 @@
 # SDD — Software Design Document
 
-**Produto:** RDR Local Server v1.14.1
+**Produto:** RDR Local Server v1.14.2
 
 ## 1. Visão geral da arquitetura
 
