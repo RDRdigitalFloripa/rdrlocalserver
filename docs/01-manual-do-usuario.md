@@ -21,7 +21,7 @@ O RDR Local roda no seu PC os mesmos blocos que você usa em produção: servido
 | Painel | Serviços (ligar/desligar), sites, tarefas em andamento e, ao lado, os medidores da máquina: processamento e **rede** (download ↓ e upload ↑ em tempo real, com os totais desde que a rede subiu), memória, disco e ambiente |
 | Bancos de dados | Listar/criar/excluir bancos, backups, restauração, Adminer e phpMyAdmin |
 | Terminal | Rodar comandos na pasta do projeto, com o PHP e o Composer do site |
-| Diagnóstico | Verifica extensões, portas, hosts, CA, bancos e `.env` dos projetos |
+| Diagnóstico | Verifica extensões, portas, hosts, CA, antivírus ativo, bancos e `.env` dos projetos |
 | E-mail | Caixa do Mailpit (https://mail.test) e **SMTP real** editável para testar o envio de verdade (teste de conexão, e-mail de teste e "usar no projeto"). Veja o guia *E-mail e SMTP* |
 | Certificado SSL | Status da CA local e botão de confiar |
 | Componentes e PHP | Instalar/atualizar componentes, versões de PHP, Node.js e Python, editor do php.ini |

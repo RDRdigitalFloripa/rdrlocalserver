@@ -34,6 +34,7 @@ Um único processo Node (`server.js`, sem dependências npm) serve a interface e
 | `procs.js` | Processos por site: queue, schedule, vite, túnel |
 | `term.js` | Terminal: execução de um comando por vez, saída por *polling* |
 | `doctor.js` | Verificações e correções do Diagnóstico |
+| `antivirus.js` | Antivírus ativos, lidos da Central de Segurança (`root/SecurityCenter2`, um PowerShell, cache de 10 min): o Diagnóstico mostra qual está ativo e a pasta `bin` a excluir; com outro antivírus o Defender fica desligado e a exclusão dele não vale |
 | `phpini.js` | Editor de php.ini com validação (probe do PHP) e backup |
 | `dns.js` | Responder DNS UDP e regra NRPT do Windows |
 | `autostart.js` | Tarefa agendada do Windows (`Register-ScheduledTask`) |
