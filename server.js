@@ -5,6 +5,7 @@
  * RDR Local — ambiente local de hospedagem com HTTPS (Caddy, PHP, MariaDB, PostgreSQL, Redis, Mailpit).
  * Zero dependências npm. Node 18.15+.   Painel: http://127.0.0.1:7070
  */
+require('./lib/spawnlog').install(); // RDR_DEBUG_SPAWN=1: registra cada processo lançado (precisa vir antes dos outros require)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -32,6 +33,7 @@ const phpini = require('./lib/phpini');
 const autostart = require('./lib/autostart');
 const updates = require('./lib/updates');
 const appupdate = require('./lib/appupdate');
+const lifecycle = require('./lib/lifecycle');
 const aifiles = require('./lib/aifiles');
 const rdrfile = require('./lib/rdrfile');
 const scripts = require('./lib/scripts');
@@ -114,7 +116,11 @@ const routes = {
   'GET /api/term/info': async (_, q) => term.info(q.get('id')),
   'GET /api/term/out': async (_, q) => term.out(q.get('run'), q.get('from')),
   // Usado pelo ícone da bandeja e pelo instalador: encerra o painel desligando os serviços com segurança.
-  'POST /api/quit': async () => { setTimeout(() => shutdown(), 200); return ok(); },
+  // Quem pede (tray.ps1, stop.ps1 ou outro programa) fica no panel.log pelo User-Agent: assim se sabe por que o painel saiu.
+  'POST /api/quit': async (_b, _q, req) => {
+    const ua = String((req && req.headers['user-agent']) || 'sem User-Agent').replace(/[\r\n]+/g, ' ').slice(0, 120);
+    setTimeout(() => lifecycleCtl.stop(`pedido em /api/quit (${ua})`, 0), 200); return ok();
+  },
   'GET /api/doctor': async () => doctor.check(),
   'GET /api/docs': async () => ({ docs: docList().map((f) => ({ name: f, title: docTitle(f) })) }),
   'GET /api/docs/read': async (_b, q) => {
@@ -487,7 +493,7 @@ const server = http.createServer(async (req, res) => {
   req.on('data', (c) => { body += c; if (body.length > 1e5) req.destroy(); });
   req.on('end', async () => {
     try {
-      const out = await handler(body ? JSON.parse(body) : {}, url.searchParams);
+      const out = await handler(body ? JSON.parse(body) : {}, url.searchParams, req);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
     } catch (e) {
@@ -501,21 +507,22 @@ try { comps.writeShims(); comps.ensureAllPhpIni(); comps.ensureTools(); } catch 
 
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
-    console.log(`O RDR Local já está rodando (http://127.0.0.1:${PANEL_PORT}). Abrindo o painel...`);
+    log(`Já existe um painel na porta ${PANEL_PORT} (EADDRINUSE): esta cópia (pid ${process.pid}) vai sair.`);
     if (IS_WIN && !process.argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', `http://127.0.0.1:${PANEL_PORT}`], { windowsHide: true });
     process.exit(0);
   }
-  console.error(e.message); process.exit(1);
+  log('Erro no servidor do painel: ' + e.message); process.exit(1);
 });
 server.listen(PANEL_PORT, '127.0.0.1', () => {
+  // Porta real do painel, para o ícone da bandeja e o stop.ps1 (a 7070 só vale quando o arquivo não existe).
+  try { fs.writeFileSync(path.join(P.conf, 'panel.port'), String(PANEL_PORT)); } catch (e) { log('Não consegui gravar config/panel.port: ' + e.message); }
   backup.startScheduler();
   updates.startAuto();
+  secrets.warm().catch(() => {}); // decifra os segredos guardados de uma vez, em segundo plano (antes: um PowerShell travando o painel a cada primeira leitura)
   if (cfg.autoStartServices) setTimeout(() => services.all('start').catch((e) => log('Início automático dos serviços: ' + e.message.split('\n')[0])), 1500);
   log(`RDR Local em http://127.0.0.1:${PANEL_PORT}`);
   if (IS_WIN && !process.argv.includes('--no-open')) spawn('cmd', ['/c', 'start', '', `http://127.0.0.1:${PANEL_PORT}`], { windowsHide: true });
 });
 
-let closing = false;
-const shutdown = async () => { if (closing) return; closing = true; procs.stopAll(); term.killAll(); await services.shutdownAll(); process.exit(0); };
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+// Sinais, /api/quit e erros não tratados passam por aqui: registram o motivo no panel.log e param os serviços antes de sair.
+const lifecycleCtl = lifecycle.install({ log, cleanup: async () => { procs.stopAll(); term.killAll(); await services.shutdownAll(); } });

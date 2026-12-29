@@ -183,11 +183,18 @@ Três problemas relatados na mesma sessão. Cada um traz a evidência encontrada
 - Modify: `lib/core.js` (arquivo com a porta em uso, gravado pelo painel)
 - Test: `tests/panel.test.js` (saída registrada) e teste novo para a lógica do vigia, extraída para uma função pura testável
 
-- [ ] Registrar em `panel.log` a causa de toda saída do painel (código, sinal, erro não tratado) e instalar `uncaughtException`/`unhandledRejection` que registram e encerram de forma limpa.
-- [ ] Gravar a porta real em arquivo de estado (`config/panel.port`); `tray.ps1` e `stop.ps1` leem dele e só usam 7070 se o arquivo não existir.
-- [ ] Vigia: carência de 45 s depois de religar, um único aviso por episódio, e aviso de "voltou" só se o painel ficou fora mais de 30 s. Reinício pedido pelo próprio usuário (menu da bandeja, atualização) nunca gera aviso.
-- [ ] Manter o limite de falhas seguidas e mostrar um único aviso de erro quando desistir, com o caminho do `panel.log`.
-- [ ] **Aceite:** no máximo 1 notificação por episódio de queda; nenhuma em reinício manual; `panel.log` diz por que o painel saiu; `tray.log` não passa de 1 religada por episódio.
+**Resultado da investigação (a partir do `tray.log` e do `panel.log` reais):**
+- **Causa principal = hipótese 2, pior do que se supunha.** Em 205 linhas "painel fora do ar, religando" há bem menos "painel iniciado" (em 28/12: 34 contra 8; em 13/11: 12 contra 18). Quando o painel já voltou, o `Start-Server` retorna sem fazer nada, mas o balão "foi religado" aparecia do mesmo jeito. A checagem era uma única conexão com limite de 0,5 s: uma falha isolada (máquina ocupada, retomada do sono) virava aviso. Na maioria dos balões o painel **nem tinha parado**.
+- Sem carência: o painel leva mais de 6 s para subir, então a checagem seguinte contava outra falha; assim o vigia desistiu às 20:17 de 28/12 mesmo com o painel subindo.
+- Hipótese 1 (queda por erro): o `panel.log` não tem nenhuma pilha de erro não tratado; as saídas reais aparecem como encerramento normal (serviços parando) e sem registro de quem pediu. Quedas reais existem (8 em 28/12), mas a causa de cada uma só dá para saber com o novo registro de saída.
+- Hipótese 3 (porta fixa): confirmada no código, corrigida. Hipótese 4 (cópia de desenvolvimento disputando a 7070): sem evidência no log; agora a segunda cópia registra "Já existe um painel na porta…" com o pid.
+- Há também 18 linhas "Cannot find module '…\app\server.js'" no `panel.log`: o vigia religando enquanto a pasta do programa era trocada numa atualização. A carência e o limite de 3 religadas em 10 minutos cobrem isso.
+
+- [x] Registrar em `panel.log` a causa de toda saída do painel (código, sinal, `/api/quit` com o User-Agent de quem pediu, erro não tratado, pid). `lib/lifecycle.js`. **Desvio do plano:** `uncaughtException` registra e encerra de forma limpa (para os serviços, até 25 s), mas `unhandledRejection` só **registra**: derrubar o painel e os bancos por uma promessa esquecida seria pior que o defeito.
+- [x] Gravar a porta real em `config/panel.port` (o painel grava ao subir); `tray.ps1` e `stop.ps1` leem dele e só usam 7070 se o arquivo não existir ou for inválido.
+- [x] Vigia (`installer/watchdog.ps1`, regras puras testadas): só conta queda depois de 2 checagens seguidas sem resposta (cada uma com 3 tentativas de 1 s); carência de 45 s depois de religar; um único aviso por episódio, só quando o painel volta depois de mais de 30 s fora (diz quanto tempo). Reinício pelo menu da bandeja dá carência e nunca gera aviso de queda. Atualização do próprio app já derruba o vigia antes (`stop.ps1`).
+- [x] Limite de falhas: desiste depois de 3 religadas em 10 minutos, com um único aviso de erro que cita o `panel.log`.
+- [x] **Aceite:** no máximo 1 notificação por episódio; nenhuma em reinício manual nem em falha isolada da checagem; `panel.log` diz por que o painel saiu; no máximo 3 religadas por episódio persistente. (Regras verificadas por simulação de horas no PowerShell 5.1; `tests/watchdog.test.js`, 31 ok. **Falta ver na máquina do usuário:** o `tray.ps1` só teve a sintaxe verificada, não foi executado, porque abriria o ícone e mexeria no painel instalado.)
 
 ### Task E2: PowerShell abrindo várias vezes
 
@@ -200,11 +207,19 @@ Três problemas relatados na mesma sessão. Cada um traz a evidência encontrada
 - `lib/core.js` apaga `PSModulePath` para o PowerShell 5.1; qualquer chamada nova precisa manter isso.
 
 **Primeiro diagnosticar, depois corrigir:**
-- [ ] Instrumentar (apenas log, sem mudar comportamento) cada lançamento de `powershell.exe`/`cmd.exe`/`schtasks`/`taskkill` com origem (função) e instante em `panel.log`, ligado por `RDR_DEBUG_SPAWN=1`.
-- [ ] Reproduzir com o painel parado e com o painel ligado; anotar quais origens abrem janela e com que frequência.
-- [ ] Corrigir a causa medida: memoizar também segredo ausente; trocar `spawnSync` por chamada assíncrona; agrupar chamadas do Diagnóstico em um único processo; nunca lançar PowerShell em laço periódico.
-- [ ] Documentar em `docs/06-solucao-de-problemas.md` como confirmar e desligar o Windows Terminal como terminal padrão, se for a causa.
-- [ ] **Aceite:** com o painel ligado e ocioso por 10 minutos, **zero** lançamentos de PowerShell no log e nenhuma janela visível; uma religada do painel abre no máximo os processos necessários e nenhum visível.
+- [x] Instrumentar (apenas log, sem mudar comportamento) cada lançamento de processo com origem em `panel.log`, ligado por `RDR_DEBUG_SPAWN=1` (`lib/spawnlog.js`, instalado no topo do `server.js`; cobre `spawn`, `spawnSync`, `execFile`, `execFileSync`, `exec`, `execSync` e `fork`; `tests/spawnlog.test.js`).
+- [x] Reproduzir e medir (resultados abaixo).
+- [x] Corrigir o que foi medido: `pg_ctl status` em laço (agora `postmaster.pid` + porta), `netstat` só com a tela à vista, segredo que não decifra (falha lembrada por 5 min, tempo-limite de 20 s no `spawnSync`) e `secrets.warm()` (todos os segredos num único PowerShell assíncrono). `tests/idle-spawn.test.js` (38 checks).
+- [x] Documentar em `docs/06-solucao-de-problemas.md` (seção *Quem está abrindo o PowerShell*) e em `docs/04-sdd.md`.
+- [ ] **Aceite no computador do usuário:** com o painel ligado e ocioso por 10 minutos, zero lançamentos de PowerShell no log. Medido aqui só por 4 minutos (painel real, versão antiga) e 40 s (painel isolado novo); a medição de 10 minutos com o instalador novo instalado fica para o usuário confirmar.
+
+**Resultado da investigação (28/12/2026):**
+- **Observação do painel real** (instalado, versão antiga, ocioso, 4 min, lendo `Win32_Process` a cada 0,6 s): o painel **não lançou nenhum** `powershell.exe`. Os lançamentos vistos eram do Claude Code (um `pwsh` por comando, dentro e fora do Cursor) e do próprio Cursor (consulta WMI). O `powershell.exe` 5.1 que roda desde as 18:41 do dia 23/12 é a bandeja (`tray.ps1`), um só processo.
+- **Janela visível?** O Windows 11 está com o Windows Terminal como terminal padrão (`DelegationTerminal` vazio = o Windows decide). Teste feito: `execFile`, `spawn` (stdout para arquivo e `stdio:'ignore'`), `spawnSync` e `powershell.exe` lançados escondidos por um `node` sem janela (como o painel sobe pela bandeja) e o `launcher.vbs` (`wscript` → `powershell.exe -WindowStyle Hidden`, estilo 0): **nenhum abriu janela ou terminal**. O controle (estilo 1, visível) abriu uma janela `CASCADIA_HOSTING_WINDOW_CLASS`, então o teste detecta.
+- **Painel isolado** (40 s, com `pg_ctl` falso e segredos que não decifram, simulando a tela): 37 lançamentos: `netstat -e` 21 (a cada 2 s), `pg_ctl status` 11 (a cada 4 s, **mesmo sem a tela aberta**), `git --version` 2, `powershell.exe` 2 (`secrets.js:48`, segredo que não decifra, `spawnSync` bloqueando o painel) e `fltmc` 1. Cerca de 22 mil `pg_ctl` por dia.
+- **Depois das correções** (mesmo cenário, 40 s): 4 lançamentos com a tela em outra aba (1 PowerShell **assíncrono** na subida, `fltmc` e 2 `git --version` da tela do GitHub simulada) e 25 com a tela do painel à vista (os mesmos mais `netstat` a cada 2 s, só enquanto ela está à vista). Antes: 37, com `pg_ctl` o tempo todo.
+- **Segredos reais do usuário** (só nomes de chave, sem valores): `githubToken` e `smtpPassword` decifram normalmente, então ficam em memória depois da primeira leitura. O laço de PowerShell por segredo ruim não é o caso desta máquina; foi corrigido por ser um defeito real.
+- **Hipótese que fica sem prova:** o "PowerShell piscando" que o usuário vê pode vir de outro programa (Cursor/Claude Code). Se continuar depois do instalador novo, o registro `RDR_DEBUG_SPAWN=1` diz de quem é.
 
 ### Task E3: Tailwind CSS não instala ("spawn EPERM")
 

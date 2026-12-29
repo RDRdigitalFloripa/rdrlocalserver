@@ -1,6 +1,6 @@
 # SDD — Software Design Document
 
-**Produto:** RDR Local Server v1.14.0
+**Produto:** RDR Local Server v1.14.1
 
 ## 1. Visão geral da arquitetura
 
@@ -61,9 +61,13 @@ Fora de `lib/`: `rdr.js` (CLI), `mcp.js` (servidor MCP stdio), `start.bat` (modo
 Atalho ──► wscript open.vbs ──► schtasks /Run "RDR Local Start" (elevado, sem UAC)
                                    └─► launcher.vbs ──► powershell tray.ps1 (oculto)
                                          ├─ ícone da bandeja (NotifyIcon) + menu
-                                         ├─ vigia (timer 6 s): religa o painel se cair
+                                         ├─ vigia (timer 6 s, regras em watchdog.ps1): religa o painel se cair de verdade
                                          └─ cmd /c node.exe server.js --no-open  (RDR_HOME=C:\ProgramData\RDRLocal)
 ```
+
+**Processos do painel.** O painel parado não lança processo em laço: o status do PostgreSQL vem do `postmaster.pid` (pid vivo) e da porta, sem `pg_ctl status`; a rede (`netstat -e`) só é medida enquanto a tela do painel pede as métricas (aba à vista); os segredos DPAPI são decifrados de uma vez, em segundo plano e num único PowerShell (`secrets.warm()`), e um segredo que não decifra é lembrado por 5 minutos em vez de lançar um PowerShell por leitura. `RDR_DEBUG_SPAWN=1` liga `lib/spawnlog.js`, que escreve no log cada processo lançado com a origem (`arquivo:linha`).
+
+**Vigia do painel.** `installer/watchdog.ps1` tem as regras (funções puras, testadas em `tests/watchdog.test.js`): só considera o painel fora do ar depois de 2 checagens seguidas sem resposta (cada uma com 3 tentativas); depois de religar dá 45 s de carência; avisa **no máximo uma vez por queda** (só se o painel ficou fora mais de 30 s, e o aviso diz quanto); desiste depois de 3 religadas em 10 minutos, com um único aviso de erro. Reinício pelo menu da bandeja nunca gera aviso de queda. A porta vem de `config\panel.port`, que o painel grava ao subir (sem o arquivo, 7070). `lib/lifecycle.js` registra no `panel.log` por que o painel saiu (sinal, `/api/quit` com o User-Agent de quem pediu, erro não tratado, código e pid) e para os serviços antes de sair.
 
 - Instalador NSIS (`installer/rdr-local.nsi`, gerado por `installer/build.sh`): programa em `Program Files\RDR Local\{app,runtime,launcher}`, Node.js LTS embutido, dados em `ProgramData\RDRLocal` (sobrevivem a atualizações).
 - `server.js` separa **código** (`P.app`) de **dados** (`P.root` = `RDR_HOME`).

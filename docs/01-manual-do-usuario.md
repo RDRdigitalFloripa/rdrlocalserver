@@ -1,6 +1,6 @@
 # Manual do usuário
 
-> RDR Local Server v1.14.0 — ambiente local de hospedagem com HTTPS para Windows. Desenvolvido por RDR Digital.
+> RDR Local Server v1.14.1 — ambiente local de hospedagem com HTTPS para Windows. Desenvolvido por RDR Digital.
 
 ## 1. O que é
 

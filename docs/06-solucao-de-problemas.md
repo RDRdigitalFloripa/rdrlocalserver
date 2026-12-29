@@ -51,12 +51,34 @@ Comece sempre pelo menu **Diagnóstico**: ele confere extensões do PHP, portas,
 | Túnel sem link | Instale o Cloudflared em Componentes; veja o log do processo |
 | Painel responde 403 | Acesse por `127.0.0.1:7070` ou `localhost:7070` (outros nomes são bloqueados de propósito) |
 | Download de componente falha | Verifique internet/antivírus/proxy e tente de novo; o log da tarefa mostra a URL |
+| Aviso "O painel ficou fora do ar por N s e foi religado" | O painel realmente parou e o ícone da bandeja o religou (no máximo um aviso por queda). Para saber por quê, abra `logs\panel.log` (na pasta de dados) e veja as últimas linhas antes de "RDR Local em http…": `Encerrando: …` diz o motivo (`/api/quit (RDR-stop.ps1)` = instalador ou desinstalador; `SIGTERM`; `erro não tratado` vem com a pilha). Sem nenhuma linha antes, o processo foi encerrado de fora (Gerenciador de Tarefas, antivírus ou desligamento do Windows). `logs\tray.log` mostra as religadas |
+| Aviso "O painel nao esta subindo" | O painel caiu 3 vezes em 10 minutos e o vigia desistiu. Veja o fim de `logs\panel.log`; depois use *Reiniciar o painel* no menu do ícone |
+| PowerShell (ou outra janela de console) abrindo sozinho | O RDR Local lança tudo escondido e, parado, **não lança processo nenhum em laço**: o status do PostgreSQL sai do `postmaster.pid` e da porta, e a rede só é medida com a tela do painel à vista. Para saber quem abre as janelas, veja a seção *Quem está abrindo o PowerShell* abaixo |
 
 ## Coletar informações para suporte
 
 1. Diagnóstico → copie o resultado.
 2. Aba Logs → serviço com problema.
 3. Informe versão do Windows, versão do PHP do site e o que mudou antes do erro.
+
+## Quem está abrindo o PowerShell
+
+O RDR Local usa o `powershell.exe` só em situações pontuais (no máximo: uma vez ao ligar o painel para decifrar os segredos guardados, e ao ativar o DNS local, o início com o Windows, o Diagnóstico ou os atalhos *Pasta* e *Terminal*). Medido numa instalação real com o painel ligado e ocioso por 4 minutos: **zero** lançamentos pelo painel. Programas como o Cursor e o Claude Code abrem o PowerShell o tempo todo (um por comando) e costumam ser a origem do "PowerShell piscando".
+
+Para conferir de verdade, ligue o registro de lançamentos do painel e use-o por alguns minutos:
+
+1. Feche o RDR Local (ícone da bandeja → *Sair*) e, num PowerShell aberto **como Administrador**, rode (troque o caminho se instalou em outra pasta):
+
+```powershell
+$env:RDR_DEBUG_SPAWN = '1'; $env:RDR_HOME = "$env:ProgramData\RDRLocal"; Set-Location "C:\Program Files\RDR Local\app"; & "C:\Program Files\RDR Local\runtime\node.exe" server.js
+```
+
+2. Cada processo que o painel lança vira uma linha na própria janela (a mesma saída que, quando o painel sobe pelo ícone da bandeja, vai para `logs\panel.log`), com a origem, por exemplo: `[spawn #7] execFile powershell.exe -NoProfile … ← core.js:147 < doctor.js:90 < server.js:124`. Sem linhas novas com a tela parada = o RDR Local não é quem está abrindo.
+3. Se uma origem do RDR Local se repetir sem você ter clicado em nada, mande as linhas para o suporte.
+
+Fora do RDR Local, para descobrir o dono de cada janela, o Gerenciador de Tarefas (aba *Detalhes*, coluna *Linha de comando*) mostra o pai e os argumentos do `powershell.exe`.
+
+Teste feito neste computador (Windows 11 com o Windows Terminal como terminal padrão): processos de console lançados pelo painel com `windowsHide` (`execFile`, `spawn`, `spawnSync`, e o `launcher.vbs` com `-WindowStyle Hidden`) **não** abriram nenhuma janela nem terminal. Só o controle (execução visível de propósito) abriu.
 
 ## Abri um domínio e apareceu o site de outro servidor (ex.: aion.local)
 

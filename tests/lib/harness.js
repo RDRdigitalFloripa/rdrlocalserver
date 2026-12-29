@@ -51,9 +51,10 @@ async function startServer({ env = {}, setup } = {}) {
     cwd: ROOT, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, RDR_HOME: home, RDR_PORT: String(port), RDR_HOSTS: path.join(home, 'hosts'), ...env },
   });
-  let err = ''; child.stderr.on('data', (d) => { err += d; }); child.stdout.on('data', () => {});
+  let err = ''; child.stderr.on('data', (d) => { err += d; });
+  let out = ''; child.stdout.on('data', (d) => { out += d; if (out.length > 200000) out = out.slice(-100000); }); // o que o painel imprime (vai para o panel.log no uso real)
   const srv = {
-    port, home, child, call: (m, p, b) => request(port, m, p, b), stderr: () => err,
+    port, home, child, call: (m, p, b) => request(port, m, p, b), stderr: () => err, stdout: () => out,
     state: async () => (await request(port, 'GET', '/api/state')).j,
     async lastJob(prefix) { return ((await srv.state()).jobs || []).filter((x) => x.title.startsWith(prefix)).pop() || null; },
     async waitJob(prefix, pred = (j) => j.status !== 'running', ms = 60000) {

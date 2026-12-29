@@ -20,7 +20,7 @@ tar --exclude=./bin --exclude=./data --exclude=./config --exclude=./logs --exclu
     --exclude=./node_modules --exclude=./start-silent.vbs --exclude=./start.bat -cf - . | tar -xf - -C "$STAGE/app"
 
 # 3) Launcher / bandeja
-cp installer/launcher.vbs installer/open.vbs installer/tray.ps1 installer/stop.ps1 installer/tasks.ps1 installer/rdr-local.ico "$STAGE/launcher/"
+cp installer/launcher.vbs installer/open.vbs installer/tray.ps1 installer/watchdog.ps1 installer/stop.ps1 installer/tasks.ps1 installer/rdr-local.ico "$STAGE/launcher/"
 
 # 4) Instalador
 cd installer

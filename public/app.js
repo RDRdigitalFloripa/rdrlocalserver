@@ -82,9 +82,10 @@ function go() {
   if (page === 'github') loadGh(true);
   if (page === 'publicar') loadPb();
   if (S) renderAll();
-  if (page === 'painel') { renderMetrics(); if (typeof loadGitStatus === 'function') loadGitStatus(); loadPlanOverview(); }
+  if (page === 'painel') { renderMetrics(); pollMetrics(); if (typeof loadGitStatus === 'function') loadGitStatus(); loadPlanOverview(); }
 }
 window.addEventListener('hashchange', go);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && typeof pollMetrics === 'function') pollMetrics(); });
 
 // ---------- render ----------
 function renderAll() {
@@ -998,7 +999,8 @@ async function guideAction(a, t) {
 
 // ---------- polling ----------
 async function refresh() { try { S = await api('GET', '/api/state', null, true); renderAll(); if ($('#procDlg').open) renderProcs(); } catch (_) { /* servidor reiniciando */ } }
-async function pollMetrics() { try { M = await api('GET', '/api/host-status', null, true); if (page === 'painel') renderMetrics(); } catch (err) { if (!M && page === 'painel') ['#mCpu', '#mMem', '#mDisk', '#mNet'].forEach((k) => { const e = $(k); if (e && !e.innerHTML) e.innerHTML = `<span class="muted small">Sem leitura (${esc(String(err && err.message || err).slice(0, 80))}). Recarregue com Ctrl+F5; se persistir, desative bloqueadores de anúncio/privacidade para 127.0.0.1.</span>`; }); } }
+// As métricas só são lidas com a tela do painel à vista: cada leitura faz o servidor medir a rede (um processo "netstat"). Aba escondida ou outra tela = nenhuma.
+async function pollMetrics() { if (page !== 'painel' || document.hidden) return; try { M = await api('GET', '/api/host-status', null, true); if (page === 'painel') renderMetrics(); } catch (err) { if (!M && page === 'painel') ['#mCpu', '#mMem', '#mDisk', '#mNet'].forEach((k) => { const e = $(k); if (e && !e.innerHTML) e.innerHTML = `<span class="muted small">Sem leitura (${esc(String(err && err.message || err).slice(0, 80))}). Recarregue com Ctrl+F5; se persistir, desative bloqueadores de anúncio/privacidade para 127.0.0.1.</span>`; }); } }
 go(); refresh(); pollMetrics();
 setInterval(refresh, 2000); setInterval(pollMetrics, 2000);
 
